@@ -97,8 +97,11 @@ export function make({ settings = {}, push = () => {} }) {
         if (text.length < 200) note = "this page has almost no text in its HTML: it is drawn by JavaScript, which this kit does not run. Look for the same content as Markdown (a .md address, the site's llms.txt) or an API";
       }
     } else if (type === "application/json" || /\+json$/.test(type)) {
+      // The parsed body goes back whole as `json`, so a cell uses it as it is instead of parsing a part of `text`.
       try {
-        text = "```json\n" + JSON.stringify(JSON.parse(raw), null, 1) + "\n```";
+        const json = JSON.parse(raw);
+        extra = { json, ...extra };
+        text = "```json\n" + JSON.stringify(json, null, 1) + "\n```";
       } catch {
         text = raw;
       }
@@ -171,7 +174,7 @@ export function make({ settings = {}, push = () => {} }) {
       if (p.error) return p;
       const lines = linesOf(p);
       const start = Math.max(1, Number(o.start ?? 1));
-      const max = Math.min(Number(o.max ?? 6000), 30_000);
+      const max = Number(o.max ?? 6000);
       let end = start - 1;
       let size = 0;
       while (end < lines.length && size + lines[end].length + 1 <= max) size += lines[end++].length + 1;
@@ -203,7 +206,7 @@ export function make({ settings = {}, push = () => {} }) {
       const next = heads.slice(i + 1).find((h) => h.level <= heads[i].level);
       const lines = linesOf(p);
       const to = next ? next.line - 1 : lines.length;
-      const max = Math.min(Number(o.max ?? 8000), 30_000);
+      const max = Number(o.max ?? 8000);
       const full = lines.slice(heads[i].line - 1, to).join("\n");
       return { url: p.url, heading: heads[i].text, trail: trail(heads, heads[i].line), from: heads[i].line, to, text: full.slice(0, max), ...(full.length > max ? { more: `the section is ${full.length} characters; ${full.length - max} are not shown: get(url, {start: <line>}) reads on` } : {}) };
     },

@@ -68,7 +68,8 @@ Query values named like a token, key or signature are not echoed back.
 bench; they were run by hand against nodejs.org and code.claude.com through a proxy.
 
 The bench has no scored investigator-model run. `node test/find.mjs` checks single-page and
-batch searches offline, including a failed page and the batch limit.
+batch searches offline, including a failed page and the batch limit; `node test/get.mjs` checks
+that a JSON response comes back parsed and whole and that a large `max` reads the whole page.
 
 ## What is in it
 

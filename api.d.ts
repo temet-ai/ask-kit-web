@@ -6,21 +6,23 @@ declare const web: {
   // header, footer, scripts and hidden parts are dropped. Pages are kept for 15 minutes, so reading the same address
   // again costs nothing; fresh: true fetches again. An address without a scheme gets https://; a GitHub file page is
   // read as its raw file; a saved .html, .md or .txt file in the caller's folder is read from disk.
-  // Returns the outline and the first `max` characters (default 6000) from line `start` (default 1); `more` says how to read on.
+  // Returns the outline and the first `max` characters (default 6000; any size, up to the whole page) from line `start`
+  // (default 1); `more` says how to read on. A JSON response (an API, a registry) also comes back parsed and whole as `json`:
+  // use it, not `text`, which is the same body pretty-printed in a ```json block.
   // A failed request is not thrown: {ok: false, url, error, code, meaning}. A 404 or 500 has ok: false with its status and text.
   // note is set when the page is drawn by JavaScript (almost no text), is a PDF without pdftotext installed, or is not text.
   // Refused (throws "not allowed"): addresses on this machine or a private network, and anything but http and https.
   get(url: string, o?: { start?: number; max?: number; fresh?: boolean }): Promise<{
     ok: boolean; status?: number; url: string; type?: string; title?: string; description?: string; redirectedFrom?: string;
     words?: number; lines?: number; links?: number; outline?: Heading[]; from?: number; to?: number; text?: string; more?: string; note?: string;
-    cached?: boolean; fetched?: string; lastModified?: string; error?: string; code?: string; meaning?: string;
+    json?: unknown; cached?: boolean; fetched?: string; lastModified?: string; error?: string; code?: string; meaning?: string;
   }>;
 
   // The headings of a page with their line numbers. Throws when the page cannot be read.
   outline(url: string, o?: { max?: number }): Promise<{ url: string; title: string; lines: number; words: number; outline: Heading[]; note?: string }>;
 
   // The text under one heading, matched exactly and then by substring (any case), up to the next heading of the same
-  // or a higher level. max characters, default 8000. Throws with the page's headings when none matches.
+  // or a higher level. max characters, default 8000, any size. Throws with the page's headings when none matches.
   section(url: string, heading: string, o?: { max?: number }): Promise<{ url: string; heading: string; trail: string; from: number; to: number; text: string; more?: string }>;
 
   // The passages of a page that hold the words. Each word or "quoted phrase" is looked for in any case; rare words
