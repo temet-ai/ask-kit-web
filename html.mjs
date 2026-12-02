@@ -73,7 +73,8 @@ export function toMarkdown(html, { base, whole = false } = {}) {
   const links = [];
   const out = [];
   const stack = [];
-  let skip = 0; // depth inside a dropped element
+  let skip = 0; // depth inside a dropped element, counted on its own tag name only
+  let skipName = null; // so end tags HTML lets a page leave out (</li>, </p>, </td>) inside it cannot keep it open
   let pre = 0;
   let listDepth = 0;
   const lists = []; // {ordered, n}
@@ -117,15 +118,15 @@ export function toMarkdown(html, { base, whole = false } = {}) {
     const n = t.name;
     if (t.open) {
       if (skip) {
-        if (!t.selfClosing) skip++;
+        if (!t.selfClosing && n === skipName) skip++;
         continue;
       }
       if (pre && n !== "code" && n !== "span" && n !== "br" && /class\s*=\s*["']?[^"'>]*(toolbar|copy|lang|header|caption|title|gutter)/i.test(t.raw)) {
-        if (!t.selfClosing) skip = 1;
+        if (!t.selfClosing) (skip = 1), (skipName = n);
         continue;
       }
       if (drop.has(n) || (hidden(t.raw) && !VOID.has(n)) || (!whole && n === "header" && !stack.includes("article") && !stack.includes("main"))) {
-        if (!t.selfClosing) skip = 1;
+        if (!t.selfClosing) (skip = 1), (skipName = n);
         continue;
       }
       if (!t.selfClosing) stack.push(n);
@@ -175,7 +176,7 @@ export function toMarkdown(html, { base, whole = false } = {}) {
     }
     // a closing tag
     if (skip) {
-      skip--;
+      if (n === skipName) skip--;
       continue;
     }
     const at = stack.lastIndexOf(n);
