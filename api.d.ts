@@ -11,7 +11,7 @@ declare const web: {
   // use it, not `text`, which is the same body pretty-printed in a ```json block.
   // A failed request is not thrown: {ok: false, url, error, code, meaning}. A 404 or 500 has ok: false with its status and text.
   // note is set when the page is drawn by JavaScript (almost no text), is a PDF without pdftotext installed, or is not text.
-  // Refused (throws "not allowed"): addresses on this machine or a private network, and anything but http and https.
+  // Refused (throws "not allowed"): anything but http and https.
   get(url: string, o?: { start?: number; max?: number; fresh?: boolean }): Promise<{
     ok: boolean; status?: number; url: string; type?: string; title?: string; description?: string; redirectedFrom?: string;
     words?: number; lines?: number; links?: number; outline?: Heading[]; from?: number; to?: number; text?: string; more?: string; note?: string;

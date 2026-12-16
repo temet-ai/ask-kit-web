@@ -1,6 +1,6 @@
 id = "temet.web"
 name = "web"
-version = "0.1.1"
+version = "0.2.0"
 min_ask_kit = "0.3.0"
 says = "a web page or a documentation site, read for you: what a URL says about something, the section of a docs page that answers a question, which page of a site covers a topic, what a library's online documentation or changelog says, a page's links; from the page itself, with the address and heading it came from"
 keywords = ["https?://\\S+", "urls?", "web ?pages?", "websites?", "docs? (page|site)", "documentation", "online docs", "the \\S+ docs", "docs (say|cover|mention)", "look ?up", "llms\\.txt", "release notes", "blog post", "article", "fetch"]
@@ -16,7 +16,7 @@ detect = ["node", "-e", "process.stdout.write(process.cwd())"]
 
 [[settings]]
 key = "WEB_ALLOW_PRIVATE"
-about = "set to 1 to let this kit read addresses on this machine and private networks (off by default: a page's text could make it read an internal address)"
+about = "set to 0 to keep this kit off addresses on this machine and private networks (a page's text could otherwise point it at one)"
 default = ""
 
 [[sources]]

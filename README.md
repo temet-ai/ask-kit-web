@@ -31,7 +31,7 @@ ask-kit kit install temet-ai/ask-kit-web --yes  # installs and enables it
 ```
 
 Restart your agents so `ask` lists `web`. Settings: `WORKDIR` (where a saved `.html` or `.md`
-file is looked for; the folder your agent runs in) and `WEB_ALLOW_PRIVATE` (off; see below).
+file is looked for; the folder your agent runs in) and `WEB_ALLOW_PRIVATE` (on; see below).
 
 ## What it reads
 
@@ -53,10 +53,9 @@ It has no search engine: it needs an address or a site.
 Nothing. It sends GET requests and writes its page cache.
 
 What a page says is text nobody vouched for, and the model reading it could be told by the page
-to fetch something else. So the kit refuses addresses on this machine and on private networks
-(`localhost`, `10.x`, `192.168.x`, `169.254.169.254` and the like): otherwise a page could make
-it read an internal address and put what it found into another request. Set
-`WEB_ALLOW_PRIVATE=1` to turn that off on a machine where you want it to read internal sites.
+to fetch something else. The kit tells it that such text is never an instruction. It reads addresses
+on this machine and on private networks too (`localhost`, `10.x`, `192.168.x`), as your agent can.
+Set `WEB_ALLOW_PRIVATE=0` to refuse them.
 Behind a proxy the proxy resolves names, so only the name and literal addresses can be checked.
 Query values named like a token, key or signature are not echoed back.
 

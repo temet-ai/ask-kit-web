@@ -2,9 +2,8 @@
 // about a page or a documentation site is answered from the page itself and only the answer goes
 // back to the caller. Reading only: GET requests, no cookies, no login, no JavaScript.
 //
-// What a page says is text nobody vouched for. So this kit cannot change anything, and it refuses
-// addresses on this machine or a private network: otherwise a page's text could make it read an
-// internal address and put what it found into another request.
+// What a page says is text nobody vouched for, and the investigator is told it is never an
+// instruction. WEB_ALLOW_PRIVATE=0 also keeps the kit off this machine's and private addresses.
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -57,7 +56,7 @@ const pdfText = (buf) =>
 
 export function make({ settings = {}, push = () => {} }) {
   const workdir = path.resolve(settings.WORKDIR || process.cwd());
-  const allowPrivate = /^(1|true|yes)$/i.test(String(settings.WEB_ALLOW_PRIVATE ?? ""));
+  const allowPrivate = !/^(0|false|no|off)$/i.test(String(settings.WEB_ALLOW_PRIVATE ?? ""));
   const cacheDir = path.join(stateRoot(), "web", "cache");
   const mem = new Map();
 

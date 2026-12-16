@@ -55,7 +55,7 @@ export async function guard(url, { allowPrivate = false, viaProxy = false } = {}
   if (!/^https?:$/.test(u.protocol)) throw new Error(`not allowed: ${u.protocol} URLs; this kit reads http and https pages`);
   if (allowPrivate) return;
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  const why = `not allowed: ${host} is on this machine or a private network. A page's text could otherwise make this kit read internal addresses. Use the net kit for local and internal URLs, or set WEB_ALLOW_PRIVATE=1 for this kit`;
+  const why = `not allowed: ${host} is on this machine or a private network. A page's text could otherwise make this kit read internal addresses. Use the net kit for local and internal URLs, or unset WEB_ALLOW_PRIVATE=0 for this kit`;
   if (net.isIP(host)) {
     if (isPrivate(host)) throw new Error(why);
     return;

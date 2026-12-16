@@ -18,7 +18,7 @@ GET requests to the addresses asked for, and to `llms.txt` and `sitemap.xml` of 
 `.md` and `.txt` files in `WORKDIR`. It runs `pdftotext` on a downloaded PDF. It writes converted
 pages to `<ask-kit state>/web/cache/`, kept for 15 minutes.
 
-Refused: schemes other than http and https; addresses on this machine or a private network
+Refused: schemes other than http and https; addresses on this machine or a private network when `WEB_ALLOW_PRIVATE=0`
 (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, IPv6 local ranges, names ending
 in `.local`, `.internal`, `.lan`, single-label names), checked on the name, on a literal
 address and, without a proxy, on what the name resolves to, at every redirect.
