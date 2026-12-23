@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { get as httpGet } from "./http.mjs";
 import { toMarkdown, outline, markdownLinks, decode } from "./html.mjs";
+import { searchWeb } from "./search.mjs";
 
 const WIN = process.platform === "win32";
 const stateRoot = () =>
@@ -43,6 +44,13 @@ export const showUrl = (url) => {
     return String(url);
   }
 };
+
+// A bot check served in place of the page, often with a status that looks like success. Only a page with
+// little text of its own is tested, so an article about CAPTCHAs is still an article.
+const BOT_CHECK = /complete the following challenge|confirm this search was made by a human|(verify|verifying|confirm|checking) (that )?you are (a )?human|enable javascript and cookies to continue|performing security verification|<title>\s*(just a moment|attention required)/i;
+export const isBotCheck = (raw, text) => text.length < 1500 && BOT_CHECK.test(raw.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " "));
+
+const STATUS = { 401: "it wants a login", 403: "the server refuses this reader", 404: "there is no page at this address", 410: "the page was removed", 429: "the site limits how often it may be read; read fewer of its pages at once", 503: "the site is not serving pages right now" };
 
 const pdfText = (buf) =>
   new Promise((resolve) => {
@@ -129,8 +137,8 @@ export function make({ settings = {}, push = () => {} }) {
     const started = Date.now();
     const r = await httpGet(url, { allowPrivate });
     push({ kind: "web", detail: `GET ${showUrl(url)}`.slice(0, 200), ms: Date.now() - started, code: r.ok ? 0 : r.status ?? 1, size: r.body?.length ?? 0 });
-    if (r.error) return { ok: false, url: showUrl(r.url), error: r.error, code: r.code, ...(r.meaning ? { meaning: r.meaning } : {}), ...(r.hops.length ? { hops: r.hops.map((h) => ({ ...h, url: showUrl(h.url) })) } : {}) };
-    const base = { ok: r.ok, status: r.status, fetched: new Date().toISOString(), fetchedMs: Date.now(), ...(r.hops.length > 1 ? { redirectedFrom: showUrl(r.hops[0].url) } : {}), ...(r.cut ? { cut: "the page is larger than 5 MB; only its start was read" } : {}), ...(r.lastModified ? { lastModified: r.lastModified } : {}) };
+    if (r.error) return { ok: false, url: showUrl(r.url), error: r.error, code: r.code, ...(r.meaning ? { meaning: r.meaning } : {}), ...(r.tries > 1 ? { tries: r.tries } : {}), ...(r.hops.length ? { hops: r.hops.map((h) => ({ ...h, url: showUrl(h.url) })) } : {}) };
+    const base = { ok: r.ok, status: r.status, ...(!r.ok && STATUS[r.status] ? { meaning: STATUS[r.status] } : {}), ...(!r.ok && r.retryAfter ? { retryAfter: r.retryAfter } : {}), fetched: new Date().toISOString(), fetchedMs: Date.now(), ...(r.hops.length > 1 ? { redirectedFrom: showUrl(r.hops[0].url) } : {}), ...(r.cut ? { cut: "the page is larger than 5 MB; only its start was read" } : {}), ...(r.lastModified ? { lastModified: r.lastModified } : {}) };
     let page;
     if (r.type === "application/pdf" || (r.body.subarray(0, 5).toString() === "%PDF-" && !r.type.startsWith("text/"))) {
       const text = await pdfText(r.body);
@@ -139,7 +147,9 @@ export function make({ settings = {}, push = () => {} }) {
       page = { ...base, url: r.url, type: r.type, title: "", description: "", text: "", links: [], note: `not text: ${r.type}, ${r.body.length} bytes` };
     } else {
       const decoder = new TextDecoder(r.charset && r.charset !== "utf8" ? r.charset : "utf-8", { fatal: false });
-      page = { ...base, ...fromText(r.url, r.type, decoder.decode(r.body)) };
+      const raw = decoder.decode(r.body);
+      page = { ...base, ...fromText(r.url, r.type, raw) };
+      if (r.challenge || (/html/.test(page.type) && isBotCheck(raw, page.text))) return { ok: false, status: r.status, url: showUrl(r.url), error: "the site answered with a bot check instead of the page", code: "EBOTCHECK", meaning: "sending the request again gets the same check; look for the same facts on another page or site, and say this one could not be read" };
     }
     page.url = showUrl(page.url);
     if (page.ok) store(url, page);
@@ -152,6 +162,9 @@ export function make({ settings = {}, push = () => {} }) {
     if (p.error) throw new Error(`could not read ${p.url}: ${p.error}${p.meaning ? ` (${p.meaning})` : ""}`);
     return p;
   };
+  // What a page read from an error answer (a 404's own text) says about itself, so nobody takes it for the page asked for.
+  const failed = (p) => (p.ok ? {} : { ok: false, status: p.status, note: `the server answered ${p.status}${p.meaning ? `: ${p.meaning}` : ""}; this text is its error page, not the page asked for` });
+  const searches = new Map();
   // The heading a line sits under, as "A > B".
   const trail = (heads, line) => {
     const path = [];
@@ -164,6 +177,27 @@ export function make({ settings = {}, push = () => {} }) {
   };
 
   return {
+    /**
+     * Pages on the open web for a query: {query, results:[{title, url}], note?}, from the search tool of the `claude` program on its
+     * signed-in account, when WEB_SEARCH=claude. Never throws for a failed search: {query, results: [], error}. The same query within 15 minutes is not sent again.
+     */
+    async search(query, o = {}) {
+      const q = String(query ?? "").replace(/\s+/g, " ").trim();
+      if (q.length < 2) throw new Error("search needs words to search for");
+      const old = searches.get(q);
+      if (!old || Date.now() - old.at > TTL_MS || o.fresh) {
+        const started = Date.now();
+        const run = searchWeb(q, { on: /^claude$/i.test(settings.WEB_SEARCH ?? ""), bin: settings.CLAUDE_BIN }).then((r) => {
+          push({ kind: "web", detail: `search ${q}`.slice(0, 200), ms: Date.now() - started, code: r.error ? 1 : 0, size: r.results.length });
+          if (r.error) searches.delete(q);
+          return r;
+        });
+        searches.set(q, { at: started, run });
+      }
+      const r = await searches.get(q).run;
+      return { ...r, results: r.results.slice(0, Number(o.max ?? 10)) };
+    },
+
     /**
      * A page: {ok, status, url, type, title, description, words, lines, outline:[{level, text, line}], text, more?}.
      * `text` is the first o.max characters (default 6000) from o.start (a line number, default 1); `more` says how to read on.
@@ -188,7 +222,7 @@ export function make({ settings = {}, push = () => {} }) {
     async outline(input, o = {}) {
       const p = await need(input, o);
       const heads = outline(p.text);
-      return { url: p.url, title: p.title, lines: linesOf(p).length, words: p.text.split(/\s+/).filter(Boolean).length, outline: heads.slice(0, o.max ?? 200), ...(p.note ? { note: p.note } : {}) };
+      return { url: p.url, title: p.title, lines: linesOf(p).length, words: p.text.split(/\s+/).filter(Boolean).length, outline: heads.slice(0, o.max ?? 200), ...(p.note ? { note: p.note } : {}), ...failed(p) };
     },
 
     /**
@@ -207,7 +241,7 @@ export function make({ settings = {}, push = () => {} }) {
       const to = next ? next.line - 1 : lines.length;
       const max = Number(o.max ?? 8000);
       const full = lines.slice(heads[i].line - 1, to).join("\n");
-      return { url: p.url, heading: heads[i].text, trail: trail(heads, heads[i].line), from: heads[i].line, to, text: full.slice(0, max), ...(full.length > max ? { more: `the section is ${full.length} characters; ${full.length - max} are not shown: get(url, {start: <line>}) reads on` } : {}) };
+      return { url: p.url, heading: heads[i].text, trail: trail(heads, heads[i].line), from: heads[i].line, to, text: full.slice(0, max), ...(full.length > max ? { more: `the section is ${full.length} characters; ${full.length - max} are not shown: get(url, {start: <line>}) reads on` } : {}), ...failed(p) };
     },
 
     /**
@@ -247,7 +281,7 @@ export function make({ settings = {}, push = () => {} }) {
         passages.push({ line: s.i + 1, under: trail(heads, s.i + 1), text: lines.slice(from, to).join("\n").trim().slice(0, o.clip ?? 900) });
         if (passages.length >= (o.max ?? 8)) break;
       }
-      return { url: p.url, title: p.title, matches: scored.length, best: Math.round((scored[0]?.score ?? 0) * 10) / 10, passages, ...(scored.length ? {} : { note: `none of the words are on the page (${lines.length} lines)${p.note ? "; " + p.note : ""}` }) };
+      return { url: p.url, title: p.title, matches: scored.length, best: Math.round((scored[0]?.score ?? 0) * 10) / 10, passages, ...(scored.length ? {} : { note: `none of the words are on the page (${lines.length} lines)${p.note ? "; " + p.note : ""}` }), ...failed(p) };
     },
 
     /** Links on a page: {url, total, links:[{text, href}]}. o.match (words or /regex/) keeps links whose text or address matches; o.sameSite keeps the page's own site; o.max default 60. */
@@ -262,7 +296,7 @@ export function make({ settings = {}, push = () => {} }) {
         return seen.add(l.href), true;
       });
       const max = o.max ?? 60;
-      return { url: p.url, total: all.length, links: all.slice(0, max), ...(all.length > max ? { leftOut: all.length - max } : {}) };
+      return { url: p.url, total: all.length, links: all.slice(0, max), ...(all.length > max ? { leftOut: all.length - max } : {}), ...failed(p) };
     },
 
     /**

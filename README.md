@@ -31,7 +31,8 @@ ask-kit kit install temet-ai/ask-kit-web --yes  # installs and enables it
 ```
 
 Restart your agents so `ask` lists `web`. Settings: `WORKDIR` (where a saved `.html` or `.md`
-file is looked for; the folder your agent runs in) and `WEB_ALLOW_PRIVATE` (on; see below).
+file is looked for; the folder your agent runs in) `WEB_ALLOW_PRIVATE` (on; see
+below), `WEB_SEARCH` (off; see below) and `CLAUDE_BIN` (found; used only to search).
 
 ## What it reads
 
@@ -46,11 +47,18 @@ file is looked for; the folder your agent runs in) and `WEB_ALLOW_PRIVATE` (on; 
   it works behind a company proxy.
 - Pages are kept for 15 minutes under ask-kit's state folder (`web/cache/`).
 
-It has no search engine: it needs an address or a site.
+- A cut connection, a 429 and a 503 are tried again for up to about ten seconds. A CAPTCHA served in
+  place of a page is reported as a failure, whatever its status.
+
+It needs an address or a site, unless you turn search on. With `WEB_SEARCH=claude`, `search` runs the
+search tool of the `claude` program on the account it is signed in to: one short Haiku call of about
+ten seconds, which uses a little of your plan ($0.013 at list price in the one measured). It returns
+titles and addresses, and the kit reads the pages itself. To turn it on, set it in the environment or
+in ask-kit's `config.json` under `domains.web.settings`.
 
 ## What it can change
 
-Nothing. It sends GET requests and writes its page cache.
+Nothing. It sends GET requests, writes its page cache and, with search on, sends the query to Claude.
 
 What a page says is text nobody vouched for, and the model reading it could be told by the page
 to fetch something else. The kit tells it that such text is never an instruction. It reads addresses
@@ -68,7 +76,9 @@ bench; they were run by hand against nodejs.org and code.claude.com through a pr
 
 The bench has no scored investigator-model run. `node test/find.mjs` checks single-page and
 batch searches offline, including a failed page and the batch limit; `node test/get.mjs` checks
-that a JSON response comes back parsed and whole and that a large `max` reads the whole page.
+that a JSON response comes back parsed and whole and that a large `max` reads the whole page. `node test/passing.mjs`
+checks retries, CAPTCHAs and error pages, and `node test/search.mjs` checks search against a stand-in
+for `claude`.
 
 ## What is in it
 
@@ -77,7 +87,8 @@ check), `html.mjs` the HTML to Markdown converter, and `web.mjs` the `web` globa
 scripts are `read` (a page's outline and start, or one section), `find` (the passages that hold
 some words; `urls:[...]` compares up to eight named pages in one call and reports failed pages),
 `docs` (a documentation site and some words: the best pages and their passages),
-`site` (the pages a site lists, ranked by words), `links` and `outline`.
+`site` (the pages a site lists, ranked by words), `links`, `outline` and `search` (`search.mjs`; off
+until turned on).
 [RECIPE.md](RECIPE.md) says what it reads and runs, and how to rebuild it.
 
 MIT licence.

@@ -1,6 +1,6 @@
 id = "temet.web"
 name = "web"
-version = "0.2.0"
+version = "0.3.0"
 min_ask_kit = "0.3.0"
 says = "a web page or a documentation site, read for you: what a URL says about something, the section of a docs page that answers a question, which page of a site covers a topic, what a library's online documentation or changelog says, a page's links; from the page itself, with the address and heading it came from"
 keywords = ["https?://\\S+", "urls?", "web ?pages?", "websites?", "docs? (page|site)", "documentation", "online docs", "the \\S+ docs", "docs (say|cover|mention)", "look ?up", "llms\\.txt", "release notes", "blog post", "article", "fetch"]
@@ -18,6 +18,16 @@ detect = ["node", "-e", "process.stdout.write(process.cwd())"]
 key = "WEB_ALLOW_PRIVATE"
 about = "set to 0 to keep this kit off addresses on this machine and private networks (a page's text could otherwise point it at one)"
 default = ""
+
+[[settings]]
+key = "WEB_SEARCH"
+about = "set to claude to let this kit search the web when a question names no address: each search is one short haiku call on the person's own Claude account, which uses a little of its plan; off by default"
+default = ""
+
+[[settings]]
+key = "CLAUDE_BIN"
+about = "the claude executable, used only for a search when WEB_SEARCH is claude"
+detect = ["node", "-e", "const fs=require('fs'),p=require('path'),h=require('os').homedir();const c=[];const mise=process.env.MISE_DATA_DIR||p.join(h,'.local/share/mise');c.push(p.join(mise,'installs/claude/latest/claude'));for(const d of (process.env.PATH||'').split(p.delimiter))c.push(p.join(d,'claude'));c.push(p.join(h,'.local/bin/claude'),p.join(h,'.claude/local/claude'),'/usr/local/bin/claude','/usr/bin/claude');const f=c.find(x=>{try{return fs.statSync(x).isFile()&&(fs.accessSync(x,fs.constants.X_OK),true)}catch{return false}});if(f)console.log(fs.realpathSync(f))"]
 
 [[sources]]
 kind = "module"

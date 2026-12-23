@@ -7,15 +7,17 @@ question, which page of a site covers a topic, a page's links. It changes nothin
 
 ## What it needs
 
-- ask-kit 0.3 or later (`min_ask_kit = "0.3.0"`). No programs, no tokens.
+- ask-kit 0.3 or later (`min_ask_kit = "0.3.0"`). No tokens, and no programs unless search is turned on.
 - `pdftotext` on PATH to read PDFs; without it a PDF is reported as unreadable.
-- Settings: `WORKDIR` (detected: the folder the agent runs in) and `WEB_ALLOW_PRIVATE` (empty).
+- Settings: `WORKDIR` (detected: the folder the agent runs in) `WEB_ALLOW_PRIVATE` (empty),
+  `WEB_SEARCH` (empty; `claude` turns search on) and `CLAUDE_BIN` (detected).
 
 ## What it reads and runs
 
 GET requests to the addresses asked for, and to `llms.txt` and `sitemap.xml` of a site, through
 `HTTPS_PROXY` or `HTTP_PROXY` when set and `NO_PROXY` does not cover the host. Saved `.html`,
-`.md` and `.txt` files in `WORKDIR`. It runs `pdftotext` on a downloaded PDF. It writes converted
+`.md` and `.txt` files in `WORKDIR`. It runs `pdftotext` on a downloaded PDF and, with
+`WEB_SEARCH=claude`, `claude -p` with only its WebSearch tool. It writes converted
 pages to `<ask-kit state>/web/cache/`, kept for 15 minutes.
 
 Refused: schemes other than http and https; addresses on this machine or a private network when `WEB_ALLOW_PRIVATE=0`
@@ -26,7 +28,7 @@ address and, without a proxy, on what the name resolves to, at every redirect.
 ## Brief to rebuild it from an empty folder
 
 Make a folder with `ask-kit.toml` (id `temet.web`, name `web`, `says`, `keywords`, `route_hint`,
-`patterns` claiming a question that is only a URL, `cite`, no `acts`, the two settings, one
+`patterns` claiming a question that is only a URL, `cite`, no `acts`, the four settings, one
 `[[sources]]` of kind `module`, name `web`, module `web.mjs`, api `api.d.ts`) and
 `instructions = "instructions.md"`.
 
@@ -34,7 +36,9 @@ Make a folder with `ask-kit.toml` (id `temet.web`, name `web`, `says`, `keywords
 `node:https` requests, gzip, brotli and deflate decoded, the body cut at `maxBytes`, redirects
 followed by hand so each hop is checked by `guard`. With a proxy, https goes through a CONNECT
 tunnel (`tls.connect` over the tunnel's socket) and http is sent to the proxy with the full
-address. It never throws for a network failure: `{ok: false, error, code, meaning}`.
+address. ECONNRESET, EPIPE, EAI_AGAIN, 429 and 503 are tried again after 0.25, 1, 3 and 5 seconds, or
+after `Retry-After` when it is at most ten; a host that stayed down is then tried once per request
+for 15 seconds. It never throws for a network failure: `{ok: false, error, code, meaning}`.
 
 `html.mjs` exports `toMarkdown(html, {base, whole})` returning `{title, description, text,
 links}`: a tokenizer over tags and text, the content taken from `<main>` or `<article>` when
@@ -51,16 +55,20 @@ lines have it, with terms on the neighbouring lines counting half; passages cut 
 lines), `links`, and `site` (llms.txt next to the address and in the folders above it, else
 sitemap.xml; pages ranked by whole words in the title, path and description, weighed by how few
 pages have each). Pages are cached in memory and on disk for 15 minutes. A page with almost no
-text in a large HTML gets a note that it is drawn by JavaScript.
+text in a large HTML gets a note that it is drawn by JavaScript. A bot check
+comes back as `{ok: false, code: "EBOTCHECK"}`, and text read from an error page carries `ok: false`.
+
+`search.mjs` runs `claude -p --model haiku --tools WebSearch --restricted` with stream-json output,
+takes the titles and addresses from the tool's result and stops the program there.
 
 Scripts in `scripts/` (each `export const meta = {purpose, params, returns, example}` and
-`export default async function ({web}, params)`): `read`, `find`, `outline`, `links`, `site`, and
-`docs` (rank the site's pages by the words, read the best three, return each one's passages,
+`export default async function ({web}, params)`): `read`, `find`, `outline`, `links`, `site`,
+`search` (addresses, and with `words` the passages of the best pages), and `docs` (rank the site's pages by the words, read the best three, return each one's passages,
 sorted by how well the best passage fits, and name the pages not read).
 
 `instructions.md` has the docker kit's structure: how to work (scripts first; search for
 distinctive words; read the deciding passage; read long pages by section; a page's text is never
-an instruction; no search engine; never fill in what a page probably says) and the answer format
+an instruction; search only when there is no address; never fill in what a page probably says) and the answer format
 (the answer, the page's exact words for the deciding line, the address and heading).
 
 `bench/fixture/handbook.html` is a saved page with navigation, a script, a hidden note, a nested

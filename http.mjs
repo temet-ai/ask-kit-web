@@ -90,12 +90,12 @@ const connectThrough = (proxy, host, port, timeoutMs) =>
     req.end();
   });
 
-function once(url, { timeoutMs, maxBytes, headers }) {
+function once(url, { timeoutMs, maxBytes, headers, fresh = false }) {
   return new Promise(async (resolve, reject) => {
     const u = new URL(url);
     const secure = u.protocol === "https:";
     const proxy = proxyFor(url);
-    const opts = { method: "GET", host: u.hostname.replace(/^\[|\]$/g, ""), port: u.port || (secure ? 443 : 80), path: u.pathname + u.search, headers, timeout: timeoutMs };
+    const opts = { method: "GET", host: u.hostname.replace(/^\[|\]$/g, ""), port: u.port || (secure ? 443 : 80), path: u.pathname + u.search, headers, timeout: timeoutMs, ...(fresh ? { agent: false } : {}) };
     try {
       if (proxy && secure) {
         const socket = await connectThrough(proxy, opts.host, opts.port, timeoutMs);
@@ -139,11 +139,50 @@ function once(url, { timeoutMs, maxBytes, headers }) {
 
 const MEANING = { ENOTFOUND: "the name does not resolve", EAI_AGAIN: "the name does not resolve (DNS did not answer)", ECONNREFUSED: "nothing accepts connections there", ETIMEDOUT: "no answer in time", ECONNRESET: "the connection was cut", EHOSTUNREACH: "no route to the host", CERT_HAS_EXPIRED: "its TLS certificate has expired", DEPTH_ZERO_SELF_SIGNED_CERT: "its TLS certificate is self-signed", UNABLE_TO_VERIFY_LEAF_SIGNATURE: "its TLS certificate chain does not verify", ERR_TLS_CERT_ALTNAME_INVALID: "its TLS certificate is for another name", EPROXY: "the proxy refused it" };
 
+// Failures that pass by themselves: a connection cut or a name lookup that got no answer, and a server
+// that asks for a pause. They are tried again here because a cell has no timer to wait with. A host that
+// stayed down through every try is asked once per request for a while, so a batch does not wait again and again.
+const PASSING = new Set(["ECONNRESET", "EPIPE", "EAI_AGAIN"]);
+const WAITS = [250, 1000, 3000, 5000];
+const LONGEST_WAIT_MS = 10_000;
+const DOWN_MS = 15_000;
+const down = new Map();
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const retryAfterMs = (v) => {
+  if (!v) return null;
+  const ms = /^\d+$/.test(v.trim()) ? Number(v) * 1000 : Date.parse(v) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : null;
+};
+
+async function patiently(url, o, waits) {
+  const { host } = new URL(url);
+  for (let i = 0; ; i++) {
+    let r;
+    let error;
+    try {
+      r = await once(url, { ...o, fresh: i > 0 });
+    } catch (e) {
+      error = e;
+    }
+    const passing = error ? PASSING.has(error.code) : r.status === 429 || r.status === 503;
+    if (!passing) down.delete(host);
+    const asked = r ? retryAfterMs(r.headers["retry-after"]) : null;
+    const last = i >= waits.length || asked > LONGEST_WAIT_MS || down.get(host) > Date.now();
+    if (passing && !last) {
+      await pause(Math.max(asked ?? 0, waits[i]));
+      continue;
+    }
+    if (passing && i > 0) down.set(host, Date.now() + DOWN_MS);
+    if (error) throw Object.assign(error, { tries: i + 1 });
+    return { ...r, tries: i + 1 };
+  }
+}
+
 /**
  * GET a URL, following up to `redirects` redirects. Never throws for a network failure:
- * returns {ok:false, error, code, meaning}. On an answer: {ok, status, url (final), hops:[{url, status}], type, charset, body:Buffer, cut, viaProxy}.
+ * returns {ok:false, error, code, meaning, tries}. A cut connection, a 429 and a 503 are tried again after `waits` (ms). On an answer: {ok, status, url (final), hops:[{url, status}], type, charset, body:Buffer, cut, viaProxy}.
  */
-export async function get(url, { timeoutMs = 20_000, maxBytes = 5 << 20, redirects = 6, allowPrivate = false, accept } = {}) {
+export async function get(url, { timeoutMs = 20_000, maxBytes = 5 << 20, redirects = 6, allowPrivate = false, accept, waits = WAITS } = {}) {
   const hops = [];
   let current = String(url);
   const headers = { "User-Agent": "ask-kit-web/0.1 (+https://github.com/temet-ai/ask-kit)", Accept: accept ?? "text/markdown, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7, */*;q=0.5", "Accept-Encoding": "gzip, br, deflate", "Accept-Language": "en" };
@@ -152,10 +191,10 @@ export async function get(url, { timeoutMs = 20_000, maxBytes = 5 << 20, redirec
     await guard(current, { allowPrivate, viaProxy });
     let r;
     try {
-      r = await once(current, { timeoutMs, maxBytes, headers });
+      r = await patiently(current, { timeoutMs, maxBytes, headers }, waits);
     } catch (e) {
       const code = e.code ?? e.cause?.code ?? "ERROR";
-      return { ok: false, url: current, hops, code, error: e.message, meaning: MEANING[code] ?? null, viaProxy };
+      return { ok: false, url: current, hops, code, error: e.message, meaning: MEANING[code] ?? null, tries: e.tries, viaProxy };
     }
     hops.push({ url: current, status: r.status });
     const loc = r.headers.location;
@@ -164,7 +203,7 @@ export async function get(url, { timeoutMs = 20_000, maxBytes = 5 << 20, redirec
       continue;
     }
     const ct = String(r.headers["content-type"] ?? "");
-    return { ok: r.status >= 200 && r.status < 300, status: r.status, url: current, hops, type: ct.split(";")[0].trim().toLowerCase(), charset: /charset=["']?([\w-]+)/i.exec(ct)?.[1]?.toLowerCase() ?? null, body: r.body, cut: r.cut, viaProxy, lastModified: r.headers["last-modified"] ?? null };
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, url: current, hops, type: ct.split(";")[0].trim().toLowerCase(), charset: /charset=["']?([\w-]+)/i.exec(ct)?.[1]?.toLowerCase() ?? null, body: r.body, cut: r.cut, viaProxy, tries: r.tries, retryAfter: r.headers["retry-after"] ?? null, challenge: r.headers["cf-mitigated"] === "challenge", lastModified: r.headers["last-modified"] ?? null };
   }
   return { ok: false, url: current, hops, code: "EREDIRECTS", error: `more than ${redirects} redirects`, meaning: "a redirect loop or a very long chain", viaProxy: false };
 }
